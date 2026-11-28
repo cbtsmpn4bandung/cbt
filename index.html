@@ -260,8 +260,23 @@ label.lbl { font-size: 13px; color: var(--muted); display: grid; gap: 6px; }
 /* =====================================================================
    Penghubung ke server (google.script.run) + mode contoh tanpa server
    ===================================================================== */
-// Diisi otomatis pada versi hosting sendiri (ujian.html). Kosong = dibuka langsung dari Google.
-var API_URL = 'https://script.google.com/macros/s/AKfycbyZ-s1Wcc7TbmWNlsKoacPVOFnQGfd9IWYZcF-oPkoUT-27v5RqLyxrgDyXxrUC3lmsYQ/exec';
+/* ════════════════════════════════════════════════════════════════════
+   SERVER UJIAN (khusus versi hosting sendiri, mis. GitHub Pages)
+   Isi link /exec dari tiap spreadsheet CBT. Boleh 1, 2, 3, atau lebih.
+   Siswa cukup memasukkan NIS + password; halaman otomatis mencari server
+   tempat NIS-nya terdaftar. Kosongkan semua = dibuka langsung dari Google.
+   ════════════════════════════════════════════════════════════════════ */
+var DAFTAR_SERVER = [
+  { nama: 'Server 1', url: 'https://script.google.com/macros/s/AKfycbysCYrpV5ItQF6dOSK77vSSimFRA6D0O7M3OGSHADsZ5P-iX1q9b-h_1V8OrW-E43ea/exec' },
+  { nama: 'Server 2', url: 'https://script.google.com/macros/s/AKfycbzprX1Jj5NDyVxroGZ8Ab_MtqOWEpmEqD5PZmmJne-Fdc93cXhhySF-YRYe444al5S2/exec' },
+  { nama: 'Server 3', url: 'https://script.google.com/macros/s/AKfycbziPQBQqyFHr9G5cwgF5xIZNlMutaE1H8YK14cvnnVJgNksFC7tt-eK_bGFlcmfhcMVpQ/exec' },
+];
+/* ════════════════════════════════════════════════════════════════════ */
+DAFTAR_SERVER = DAFTAR_SERVER.filter(function (s) { return s && /^https:\/\/script\.google\.com\//.test(String(s.url || '')); });
+var API_URL = '';
+try { API_URL = sessionStorage.getItem('cbt_server') || ''; } catch (e) {}
+if (!DAFTAR_SERVER.some(function (s) { return s.url === API_URL; })) API_URL = DAFTAR_SERVER.length ? DAFTAR_SERVER[0].url : '';
+function pilihServer(url) { API_URL = url; try { sessionStorage.setItem('cbt_server', url); } catch (e) {} }
 var DEMO = !API_URL && !(window.google && google.script && google.script.run);
 
 /* ── Sesi masuk NIS + password (disimpan hanya selama tab terbuka) ── */
@@ -271,14 +286,15 @@ try { sesi = sessionStorage.getItem('cbt_sesi') || ''; } catch (e) {}
 function simpanSesi(s) { sesi = s || ''; try { s ? sessionStorage.setItem('cbt_sesi', s) : sessionStorage.removeItem('cbt_sesi'); } catch (e) {} }
 
 /** Versi hosting sendiri: panggil server Google lewat fetch, tanpa cookie akun Google. */
-function lewatApi(fn, args, coba) {
+function lewatApi(fn, args, coba, url) {
+  url = url || API_URL;
   var ulang = function (gagal, ok) {
     if (coba >= 6) return gagal(new Error('Server sedang sibuk atau koneksi terputus. Coba lagi sebentar.'));
     var tunggu = Math.min(20000, 1000 * Math.pow(2, coba)) + Math.random() * 1500;
-    setTimeout(function () { panggil(fn, args, coba + 1).then(ok, gagal); }, tunggu);
+    setTimeout(function () { lewatApi(fn, args, coba + 1, url).then(ok, gagal); }, tunggu);
   };
   return new Promise(function (ok, gagal) {
-    fetch(API_URL, {
+    fetch(url, {
       method: 'POST', redirect: 'follow', credentials: 'omit', cache: 'no-store',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },   // permintaan sederhana: tanpa preflight CORS
       body: JSON.stringify({ fn: fn, args: args || [] })
@@ -374,7 +390,7 @@ $('formLogin').addEventListener('submit', function (e) {
   var nis = $('loginNis').value.trim(), pw = $('loginPass').value.trim();
   if (!nis || !pw) { $('errLogin').textContent = 'Isi NIS dan password.'; return; }
   $('btnLogin').disabled = true; $('btnLogin').textContent = 'Memeriksa…'; $('errLogin').textContent = '';
-  panggil('login', [nis, pw]).then(function (r) {
+  loginSemuaServer(nis, pw).then(function (r) {
     simpanSesi(r.sesi); $('loginPass').value = ''; muatInfo();
   }, function (err) {
     $('errLogin').textContent = err.message; $('btnLogin').disabled = false; $('btnLogin').textContent = 'Masuk';
@@ -382,8 +398,32 @@ $('formLogin').addEventListener('submit', function (e) {
 });
 $('btnKeluarAkun').onclick = function () {
   if (!confirm('Keluar dari akun ini?')) return;
-  simpanSesi(''); $('loginNis').value = ''; tampilLogin('');
+  simpanSesi(''); if (DAFTAR_SERVER.length) pilihServer(DAFTAR_SERVER[0].url); $('loginNis').value = ''; tampilLogin('');
 };
+
+/**
+ * Masuk: kalau ada beberapa server (mis. per angkatan), NIS dicoba ke semuanya
+ * sekaligus; server yang menerima dipakai untuk seluruh ujian siswa ini.
+ */
+function loginSemuaServer(nis, pw) {
+  if (DEMO || DAFTAR_SERVER.length <= 1) return panggil('login', [nis, pw]);
+  return new Promise(function (ok, gagal) {
+    var sisa = DAFTAR_SERVER.length, selesai = false, pesan = [];
+    DAFTAR_SERVER.forEach(function (sv) {
+      lewatApi('login', [nis, pw], 0, sv.url).then(function (r) {
+        if (selesai) return;
+        selesai = true; pilihServer(sv.url); ok(r);
+      }, function (e) {
+        pesan.push(e.message);
+        if (--sisa === 0 && !selesai) {
+          // Utamakan pesan yang paling jelas (dikunci / password belum dibuat), selain "salah"
+          var khusus = pesan.filter(function (m) { return !/NIS atau password salah/.test(m); })[0];
+          gagal(new Error(khusus || 'NIS atau password salah.'));
+        }
+      });
+    });
+  });
+}
 
 /** Awal: cek cara masuk (NIS + password atau akun Google). */
 function mulaiAplikasi() {
