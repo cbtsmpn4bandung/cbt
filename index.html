@@ -101,6 +101,10 @@ label.lbl { font-size: 13px; color: var(--muted); display: grid; gap: 6px; }
 .op.pilih { border-color: var(--accent); background: var(--accent-soft); }
 .op.pilih .huruf { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .op .t { padding-top: 3px; overflow-wrap: anywhere; }
+.op .t img { display: block; max-width: 100%; max-height: 180px; margin-top: 4px; border-radius: 8px; border: 1px solid var(--line); background: #fff; }
+.op .t.cuma-gambar { padding-top: 0; }
+.opsi.dua { grid-template-columns: 1fr 1fr; }
+@media (max-width: 380px) { .opsi.dua { grid-template-columns: 1fr; } }
 .navbtn { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 16px; }
 .navbtn .tengah { display: flex; gap: 10px; flex-wrap: wrap; }
 
@@ -489,10 +493,11 @@ function render() {
     '<div class="soal-head"><div class="nomor">Soal ' + (aktif + 1) + ' <span>dari ' + U.soal.length + '</span></div><span class="chip">Pilihan ganda</span></div>' +
     '<div class="teks">' + s.t + '</div>' +
     (s.g ? '<div class="gambar"><img src="' + esc(s.g) + '" alt="Gambar soal ' + (aktif + 1) + '" loading="lazy"></div>' : '') +
-    '<div class="opsi" role="radiogroup" aria-label="Pilihan jawaban">' + s.o.map(function (o, k) {
+    '<div class="opsi' + (s.o.length && s.o.every(function (o) { return o.g; }) ? ' dua' : '') + '" role="radiogroup" aria-label="Pilihan jawaban">' + s.o.map(function (o, k) {
       var pilih = U.jawaban[id] === o.k;
       return '<button type="button" role="radio" aria-checked="' + pilih + '" class="op' + (pilih ? ' pilih' : '') + '" data-k="' + o.k + '">' +
-        '<span class="huruf">' + HURUF[k] + '</span><span class="t">' + o.t + '</span></button>';
+        '<span class="huruf">' + HURUF[k] + '</span><span class="t' + (o.g && !o.t ? ' cuma-gambar' : '') + '">' + (o.t || '') +
+        (o.g ? '<img src="' + esc(o.g) + '" alt="Pilihan ' + HURUF[k] + '" loading="lazy">' : '') + '</span></button>';
     }).join('') + '</div>' +
     '<div class="navbtn"><button type="button" class="btn btn-ghost" id="prev"' + (aktif === 0 ? ' disabled' : '') + '>&larr; Sebelumnya</button>' +
     '<div class="tengah"><button type="button" class="btn btn-warn' + (U.ragu[id] ? ' on' : '') + '" id="ragu">' + (U.ragu[id] ? '&#10003; ' : '') + 'Ragu-ragu</button>' +
